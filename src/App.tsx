@@ -259,7 +259,16 @@ export default function App() {
       setIsSyncingCloud(true);
       try {
         if (!cloudSnapshotRef.current) {
-          cloudSnapshotRef.current = await seedInitialWorkspace(uid, stateRef.current);
+          const remote = await loadWorkspace(uid);
+          if (remote) {
+            cloudSnapshotRef.current = await syncWorkspaceDiff(
+              uid,
+              stateRef.current,
+              remote.snapshot
+            );
+          } else {
+            cloudSnapshotRef.current = await seedInitialWorkspace(uid, stateRef.current);
+          }
           cloudLoadedUidRef.current = uid;
         } else {
           cloudSnapshotRef.current = await syncWorkspaceDiff(

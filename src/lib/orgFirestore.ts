@@ -409,12 +409,19 @@ export async function seedInitialWorkspace(
   state: OrgChartState
 ): Promise<WorkspaceSnapshot> {
   const workspacePath = `workspaces/${uid}`;
-  const batch = writeBatch(db);
+  const existingDoc = await getDoc(doc(db, 'workspaces', uid)).catch(() => null);
+  const wsPayload = buildWorkspacePayload(
+    uid,
+    state.settings,
+    !(existingDoc && existingDoc.exists())
+  ) as Record<string, FieldValue | unknown>;
 
-  batch.set(
-    doc(db, 'workspaces', uid),
-    buildWorkspacePayload(uid, state.settings, true) as Record<string, FieldValue | unknown>
-  );
+  const batch = writeBatch(db);
+  if (existingDoc && existingDoc.exists()) {
+    batch.update(doc(db, 'workspaces', uid), wsPayload);
+  } else {
+    batch.set(doc(db, 'workspaces', uid), wsPayload);
+  }
 
   const validNodeIds = new Set<string>();
   for (const node of state.nodes) {
