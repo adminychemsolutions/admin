@@ -1,0 +1,6 @@
+{
+  "name": "YChem & Besteam Org Chart",
+  "description": "Interactive organization chart designer and editor for YChem & Besteam Organization with employee photo uploads, live editing, cross-functional links, and export tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

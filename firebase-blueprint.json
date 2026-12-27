@@ -1,0 +1,335 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Root organizational chart settings and metadata owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "orgName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display title of the organization chart."
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Subtitle displayed below the organization chart title."
+        },
+        "logoImageId": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Local image ID or HTTPS URL for the primary company logo."
+        },
+        "secondaryLogoImageId": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Local image ID or HTTPS URL for the secondary Besteam logo."
+        },
+        "showCrossLinks": {
+          "type": "boolean",
+          "description": "Whether coordination cross-links are visible on the chart."
+        },
+        "showDuties": {
+          "type": "boolean",
+          "description": "Whether position responsibilities are displayed on cards."
+        },
+        "showPhotos": {
+          "type": "boolean",
+          "description": "Whether employee photos are displayed on cards."
+        },
+        "showBrandLabels": {
+          "type": "boolean",
+          "description": "Whether YChem/Besteam entity labels are displayed on cards."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "orgName",
+        "subtitle",
+        "showCrossLinks",
+        "showDuties",
+        "showPhotos",
+        "showBrandLabels",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrgNode": {
+      "title": "OrgNode",
+      "description": "An individual position or division header within an organization chart workspace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique position ID within the workspace."
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the parent workspace owner."
+        },
+        "parentId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Parent node ID, or null for root node."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Position or role title."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Assigned person name (empty for division headers)."
+        },
+        "additionalNames": {
+          "type": "array",
+          "description": "Optional co-assigned team member names (max 10)."
+        },
+        "department": {
+          "type": "string",
+          "enum": [
+            "managing_director",
+            "assistant_md",
+            "finance_admin",
+            "sales_marketing",
+            "ops_technical",
+            "bizdev",
+            "supply_chain",
+            "procurement",
+            "warehouse",
+            "logistics",
+            "hr_admin"
+          ],
+          "description": "Department classification key."
+        },
+        "brand": {
+          "type": "string",
+          "enum": ["shared", "ychem", "besteam"],
+          "description": "Company entity assignment."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["executive", "division", "role"],
+          "description": "Visual card rendering tier."
+        },
+        "cardLevel": {
+          "type": "string",
+          "enum": [
+            "board_of_directors",
+            "managing_director",
+            "directors",
+            "head_of_department",
+            "managers",
+            "supervisors",
+            "officers",
+            "staff"
+          ],
+          "description": "Organizational rank label."
+        },
+        "isAssistant": {
+          "type": "boolean",
+          "description": "Whether node renders as a side assistant branch."
+        },
+        "isVacant": {
+          "type": "boolean",
+          "description": "Whether the position is currently open/vacant."
+        },
+        "duties": {
+          "type": "array",
+          "description": "List of job responsibilities (max 25)."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Contact email address (private to workspace owner/admin)."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Contact phone number (private to workspace owner/admin)."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional internal note."
+        },
+        "photoId": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Reference ID for local IndexedDB image or HTTPS URL (no base64 blobs)."
+        },
+        "photoShape": {
+          "type": "string",
+          "enum": ["circle", "rounded", "square"],
+          "description": "Avatar frame shape."
+        },
+        "photoFocusX": {
+          "type": "number",
+          "description": "Horizontal focal point 0..100."
+        },
+        "photoFocusY": {
+          "type": "number",
+          "description": "Vertical focal point 0..100."
+        },
+        "photoZoom": {
+          "type": "number",
+          "description": "Avatar zoom factor 1..2."
+        },
+        "childLayout": {
+          "type": "string",
+          "enum": ["row", "stack", "grid2"],
+          "description": "Arrangement of direct reports."
+        },
+        "collapsed": {
+          "type": "boolean",
+          "description": "Whether subtree is collapsed."
+        },
+        "order": {
+          "type": "number",
+          "description": "Display order among siblings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "name",
+        "department",
+        "brand",
+        "tier",
+        "duties",
+        "order",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CrossLink": {
+      "title": "CrossLink",
+      "description": "Cross-department dashed coordination link connecting two positions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique cross-link ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the parent workspace owner."
+        },
+        "fromId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Source OrgNode ID."
+        },
+        "toId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Target OrgNode ID."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Short label describing the coordination link."
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex color for the coordination link line."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "fromId",
+        "toId",
+        "label",
+        "color",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted admin marker document granting administrative access.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the administrator."
+        }
+      },
+      "required": ["uid"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Organization chart workspace settings owned strictly by workspaceId."
+    },
+    "/workspaces/{workspaceId}/nodes/{nodeId}": {
+      "schema": { "$ref": "#/entities/OrgNode" },
+      "description": "Org chart positions and divisions belonging to a workspace."
+    },
+    "/workspaces/{workspaceId}/crossLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/CrossLink" },
+      "description": "Coordination cross-links belonging to a workspace."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Read-only admin registry managed out-of-band in Firebase Console."
+    }
+  }
+}

@@ -1,0 +1,351 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable Hardened Helpers
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'adminychemsolutions@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isVerifiedUser() && request.auth.uid == workspaceId;
+    }
+
+    function isMasterWorkspaceMember(workspaceId) {
+      return isAdmin() || (
+        isWorkspaceOwner(workspaceId) &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid
+      );
+    }
+
+    function isMasterWorkspaceMemberAfter(workspaceId) {
+      return isAdmin() || (
+        isWorkspaceOwner(workspaceId) &&
+        existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid
+      );
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidStringArray(arr, maxItems) {
+      return arr is list && arr.size() <= maxItems && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 300));
+    }
+
+    function isValidDepartment(val) {
+      return val is string && val in [
+        'managing_director',
+        'assistant_md',
+        'finance_admin',
+        'sales_marketing',
+        'ops_technical',
+        'bizdev',
+        'supply_chain',
+        'procurement',
+        'warehouse',
+        'logistics',
+        'hr_admin'
+      ];
+    }
+
+    function isValidBrand(val) {
+      return val is string && val in ['shared', 'ychem', 'besteam'];
+    }
+
+    function isValidTier(val) {
+      return val is string && val in ['executive', 'division', 'role'];
+    }
+
+    function isValidCardLevel(val) {
+      return val is string && val in [
+        'board_of_directors',
+        'managing_director',
+        'directors',
+        'head_of_department',
+        'managers',
+        'supervisors',
+        'officers',
+        'staff'
+      ];
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (called on BOTH create & update)
+    // ------------------------------------------------------------------
+    function isValidWorkspace(data, workspaceId) {
+      return data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == workspaceId &&
+        data.orgName is string && data.orgName.size() >= 1 && data.orgName.size() <= 120 &&
+        data.subtitle is string && data.subtitle.size() <= 200 &&
+        isValidOptionalString(data, 'logoImageId', 500) &&
+        isValidOptionalString(data, 'secondaryLogoImageId', 500) &&
+        data.showCrossLinks is bool &&
+        data.showDuties is bool &&
+        data.showPhotos is bool &&
+        data.showBrandLabels is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrgNode(data, workspaceId, nodeId) {
+      return data.id is string &&
+        isValidId(data.id) &&
+        data.id == nodeId &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == workspaceId &&
+        (!('parentId' in data) || data.parentId == null || (data.parentId is string && isValidId(data.parentId))) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.name is string && data.name.size() <= 120 &&
+        (!('additionalNames' in data) || isValidStringArray(data.additionalNames, 10)) &&
+        isValidDepartment(data.department) &&
+        isValidBrand(data.brand) &&
+        isValidTier(data.tier) &&
+        (!('cardLevel' in data) || isValidCardLevel(data.cardLevel)) &&
+        isValidOptionalBool(data, 'isAssistant') &&
+        isValidOptionalBool(data, 'isVacant') &&
+        isValidStringArray(data.duties, 25) &&
+        isValidOptionalString(data, 'email', 160) &&
+        isValidOptionalString(data, 'phone', 60) &&
+        isValidOptionalString(data, 'note', 500) &&
+        isValidOptionalString(data, 'photoId', 500) &&
+        (!('photoShape' in data) || (data.photoShape is string && data.photoShape in ['circle', 'rounded', 'square'])) &&
+        isValidOptionalNumber(data, 'photoFocusX', 0, 100) &&
+        isValidOptionalNumber(data, 'photoFocusY', 0, 100) &&
+        isValidOptionalNumber(data, 'photoZoom', 1, 2) &&
+        (!('childLayout' in data) || (data.childLayout is string && data.childLayout in ['row', 'stack', 'grid2'])) &&
+        isValidOptionalBool(data, 'collapsed') &&
+        data.order is number && data.order >= -1000 && data.order <= 10000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCrossLink(data, workspaceId, linkId) {
+      return data.id is string &&
+        isValidId(data.id) &&
+        data.id == linkId &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == workspaceId &&
+        data.fromId is string && isValidId(data.fromId) &&
+        data.toId is string && isValidId(data.toId) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        data.color is string && data.color.size() <= 32 && data.color.matches('^#[0-9a-fA-F]{6}$') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // /admins/{adminId} — Read-only self-check, no client mutations
+    // ------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /workspaces/{workspaceId}
+    // ------------------------------------------------------------------
+    match /workspaces/{workspaceId} {
+      allow get: if isVerifiedUser() && isValidId(workspaceId) && (
+        (request.auth.uid == workspaceId && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow list: if isVerifiedUser() && (
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        incoming().keys().hasAll([
+          'ownerId', 'orgName', 'subtitle', 'showCrossLinks',
+          'showDuties', 'showPhotos', 'showBrandLabels', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'orgName', 'subtitle', 'logoImageId', 'secondaryLogoImageId',
+          'showCrossLinks', 'showDuties', 'showPhotos', 'showBrandLabels', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWorkspace(incoming(), workspaceId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (request.auth.uid == workspaceId || isAdmin());
+
+      allow update: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        isValidWorkspace(incoming(), workspaceId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == workspaceId &&
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'orgName', 'subtitle', 'logoImageId', 'secondaryLogoImageId',
+              'showCrossLinks', 'showDuties', 'showPhotos', 'showBrandLabels', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(workspaceId) && isAdmin();
+
+      // ----------------------------------------------------------------
+      // /workspaces/{workspaceId}/nodes/{nodeId}
+      // ----------------------------------------------------------------
+      match /nodes/{nodeId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(nodeId) && (
+          existing().ownerId == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isVerifiedUser() && (
+          existing().ownerId == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(nodeId) &&
+          incoming().keys().hasAll([
+            'id', 'ownerId', 'title', 'name', 'department',
+            'brand', 'tier', 'duties', 'order', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'id', 'ownerId', 'parentId', 'title', 'name', 'additionalNames',
+            'department', 'brand', 'tier', 'cardLevel', 'isAssistant', 'isVacant',
+            'duties', 'email', 'phone', 'note', 'photoId', 'photoShape',
+            'photoFocusX', 'photoFocusY', 'photoZoom', 'childLayout', 'collapsed',
+            'order', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidOrgNode(incoming(), workspaceId, nodeId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isMasterWorkspaceMemberAfter(workspaceId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(nodeId) &&
+          isValidOrgNode(incoming(), workspaceId, nodeId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isMasterWorkspaceMember(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'parentId', 'title', 'name', 'additionalNames', 'department',
+                'brand', 'tier', 'cardLevel', 'isAssistant', 'isVacant',
+                'duties', 'email', 'phone', 'note', 'photoId', 'photoShape',
+                'photoFocusX', 'photoFocusY', 'photoZoom', 'childLayout', 'collapsed',
+                'order', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(nodeId) && (
+          isAdmin() || isMasterWorkspaceMember(workspaceId)
+        );
+      }
+
+      // ----------------------------------------------------------------
+      // /workspaces/{workspaceId}/crossLinks/{linkId}
+      // ----------------------------------------------------------------
+      match /crossLinks/{linkId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(linkId) && (
+          existing().ownerId == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isVerifiedUser() && (
+          existing().ownerId == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(linkId) &&
+          incoming().keys().hasAll([
+            'id', 'ownerId', 'fromId', 'toId', 'label', 'color', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'id', 'ownerId', 'fromId', 'toId', 'label', 'color', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCrossLink(incoming(), workspaceId, linkId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isMasterWorkspaceMemberAfter(workspaceId) &&
+          existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/nodes/$(incoming().fromId)) &&
+          existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/nodes/$(incoming().toId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(linkId) &&
+          isValidCrossLink(incoming(), workspaceId, linkId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isMasterWorkspaceMember(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'fromId', 'toId', 'label', 'color', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(linkId) && (
+          isAdmin() || isMasterWorkspaceMember(workspaceId)
+        );
+      }
+    }
+  }
+}
