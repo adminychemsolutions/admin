@@ -63,6 +63,8 @@ service cloud.firestore {
         'assistant_md',
         'finance_admin',
         'sales_marketing',
+        'sales',
+        'marketing',
         'ops_technical',
         'bizdev',
         'supply_chain',
@@ -201,8 +203,8 @@ service cloud.firestore {
       allow update: if isVerifiedUser() &&
         isValidId(workspaceId) &&
         isValidWorkspace(incoming(), workspaceId) &&
-        incoming().ownerId == existing().ownerId &&
-        incoming().createdAt == existing().createdAt &&
+        (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId) &&
+        (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
         incoming().updatedAt == request.time &&
         (
           isAdmin() ||
@@ -255,9 +257,9 @@ service cloud.firestore {
           isValidId(workspaceId) &&
           isValidId(nodeId) &&
           isValidOrgNode(incoming(), workspaceId, nodeId) &&
-          incoming().id == existing().id &&
-          incoming().ownerId == existing().ownerId &&
-          incoming().createdAt == existing().createdAt &&
+          (!('id' in existing()) || incoming().id == existing().id) &&
+          (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId) &&
+          (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
           incoming().updatedAt == request.time &&
           (
             isAdmin() ||
@@ -311,9 +313,9 @@ service cloud.firestore {
           isValidId(workspaceId) &&
           isValidId(linkId) &&
           isValidCrossLink(incoming(), workspaceId, linkId) &&
-          incoming().id == existing().id &&
-          incoming().ownerId == existing().ownerId &&
-          incoming().createdAt == existing().createdAt &&
+          (!('id' in existing()) || incoming().id == existing().id) &&
+          (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId) &&
+          (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
           incoming().updatedAt == request.time &&
           (
             isAdmin() ||

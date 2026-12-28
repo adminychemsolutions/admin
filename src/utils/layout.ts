@@ -577,25 +577,27 @@ export function computeChartLayout(
       const right = from.x <= to.x ? to : from;
 
       const startX = left.x + left.width;
-      const startY = left.y + left.height * 0.5 + ((idx % 2) * 8 - 4);
+      const startY = left.y + left.height * 0.5;
       const endX = right.x;
       const endY = right.y + right.height * 0.5;
 
-      // Route horizontally with a clean stepped elbow if heights differ
-      // Lift horizontal segment slightly into the nearest open corridor
+      // Route straight horizontally when aligned, or with a clean stepped orthogonal pipe when heights differ
       const laneOffset = idx * 14;
-      const elbowY = Math.min(startY, endY) - 18 - laneOffset;
+      const turnX =
+        startY > endY
+          ? Math.max(startX + 18, endX - 24 - laneOffset)
+          : Math.min(endX - 18, startX + 24 + laneOffset);
 
       const d =
         Math.abs(startY - endY) < 12
           ? `M ${startX} ${startY} L ${endX} ${endY}`
-          : `M ${startX} ${startY} L ${startX + 18} ${startY} L ${startX + 18} ${elbowY} L ${endX - 18} ${elbowY} L ${endX - 18} ${endY} L ${endX} ${endY}`;
+          : `M ${startX} ${startY} L ${turnX} ${startY} L ${turnX} ${endY} L ${endX} ${endY}`;
 
       routedCrossLinks.push({
         link,
         d,
         labelX: (startX + endX) / 2,
-        labelY: Math.abs(startY - endY) < 12 ? startY - 8 : elbowY - 6,
+        labelY: Math.abs(startY - endY) < 12 ? startY - 8 : Math.min(startY, endY) - 8,
       });
     });
   }

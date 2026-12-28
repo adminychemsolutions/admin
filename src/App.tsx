@@ -26,7 +26,12 @@ import { NodeEditorDrawer } from './components/NodeEditorDrawer';
 import { OrgChartCanvas } from './components/OrgChartCanvas';
 import { ReferenceView } from './components/ReferenceView';
 import { SettingsModal } from './components/SettingsModal';
-import { DEFAULT_ORG_STATE, createNodeId, normalizeDepartment } from './data/defaultOrg';
+import {
+  DEFAULT_ORG_STATE,
+  combineSalesAndMarketingNodes,
+  createNodeId,
+  normalizeDepartment,
+} from './data/defaultOrg';
 import { auth } from './lib/firebase';
 import {
   clearAccessToken,
@@ -73,18 +78,21 @@ function loadInitialState(): OrgChartState {
     if (!parsed || !Array.isArray(parsed.nodes) || parsed.nodes.length === 0) {
       return DEFAULT_ORG_STATE;
     }
+    const normalizedNodes = parsed.nodes.map((n) => ({
+      ...n,
+      department: normalizeDepartment(n.department),
+    }));
+    const rawCrossLinks = Array.isArray(parsed.crossLinks)
+      ? parsed.crossLinks
+      : DEFAULT_ORG_STATE.crossLinks;
+    const merged = combineSalesAndMarketingNodes(normalizedNodes, rawCrossLinks);
     return {
       settings: {
         ...DEFAULT_ORG_STATE.settings,
         ...(parsed.settings || {}),
       },
-      nodes: parsed.nodes.map((n) => ({
-        ...n,
-        department: normalizeDepartment(n.department),
-      })),
-      crossLinks: Array.isArray(parsed.crossLinks)
-        ? parsed.crossLinks
-        : DEFAULT_ORG_STATE.crossLinks,
+      nodes: merged.nodes,
+      crossLinks: merged.crossLinks ?? rawCrossLinks,
     };
   } catch {
     return DEFAULT_ORG_STATE;

@@ -7,6 +7,8 @@ import {
   limit,
   query,
   serverTimestamp,
+  setDoc,
+  updateDoc,
   where,
   writeBatch,
   type FieldValue,
@@ -14,6 +16,7 @@ import {
 import {
   CARD_LEVEL_META,
   DEFAULT_ORG_STATE,
+  combineSalesAndMarketingNodes,
   normalizeDepartment,
 } from '../data/defaultOrg';
 import type {
@@ -395,13 +398,20 @@ export async function loadWorkspace(
     };
   });
 
-  const loadedState: OrgChartState = {
+  const rawNodes = nodes.length > 0 ? nodes : DEFAULT_ORG_STATE.nodes;
+  const rawState: OrgChartState = {
     settings,
-    nodes: nodes.length > 0 ? nodes : DEFAULT_ORG_STATE.nodes,
+    nodes: rawNodes,
     crossLinks,
   };
+  const merged = combineSalesAndMarketingNodes(rawNodes, crossLinks);
+  const loadedState: OrgChartState = {
+    settings,
+    nodes: merged.nodes,
+    crossLinks: merged.crossLinks ?? crossLinks,
+  };
 
-  return { state: loadedState, snapshot: createSnapshotFromState(loadedState) };
+  return { state: loadedState, snapshot: createSnapshotFromState(rawState) };
 }
 
 export async function seedInitialWorkspace(
@@ -409,39 +419,118 @@ export async function seedInitialWorkspace(
   state: OrgChartState
 ): Promise<WorkspaceSnapshot> {
   const workspacePath = `workspaces/${uid}`;
-  const existingDoc = await getDoc(doc(db, 'workspaces', uid)).catch(() => null);
-  const wsPayload = buildWorkspacePayload(
-    uid,
-    state.settings,
-    !(existingDoc && existingDoc.exists())
-  ) as Record<string, FieldValue | unknown>;
 
-  const batch = writeBatch(db);
-  if (existingDoc && existingDoc.exists()) {
-    batch.update(doc(db, 'workspaces', uid), wsPayload);
-  } else {
-    batch.set(doc(db, 'workspaces', uid), wsPayload);
-  }
-
-  const validNodeIds = new Set<string>();
-  for (const node of state.nodes) {
-    const payload = buildNodePayload(uid, node, true);
-    if (!payload) continue;
-    validNodeIds.add(node.id);
-    batch.set(doc(db, 'workspaces', uid, 'nodes', node.id), payload);
-  }
-
-  for (const link of state.crossLinks) {
-    if (!validNodeIds.has(link.fromId) || !validNodeIds.has(link.toId)) continue;
-    const payload = buildCrossLinkPayload(uid, link, true);
-    if (!payload) continue;
-    batch.set(doc(db, 'workspaces', uid, 'crossLinks', link.id), payload);
+  // 1. Create or update the workspace root doc first so subcollection paths always have a valid parent
+  let wsExists = false;
+  try {
+    const existingDoc = await getDoc(doc(db, 'workspaces', uid));
+    wsExists = existingDoc.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, workspacePath);
   }
 
   try {
-    await batch.commit();
+    const wsPayload = buildWorkspacePayload(uid, state.settings, !wsExists) as Record<
+      string,
+      FieldValue | unknown
+    >;
+    if (wsExists) {
+      await updateDoc(doc(db, 'workspaces', uid), wsPayload);
+    } else {
+      await setDoc(doc(db, 'workspaces', uid), wsPayload);
+    }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, workspacePath);
+    handleFirestoreError(
+      error,
+      wsExists ? OperationType.UPDATE : OperationType.CREATE,
+      workspacePath
+    );
+  }
+
+  // 2. Check existing node and cross-link IDs so we never call set() with createdAt on existing docs
+  const existingNodeIds = new Set<string>();
+  const existingLinkIds = new Set<string>();
+  if (wsExists) {
+    try {
+      const nodesSnap = await getDocs(
+        query(
+          collection(db, 'workspaces', uid, 'nodes'),
+          where('ownerId', '==', uid),
+          limit(MAX_NODES_QUERY)
+        )
+      );
+      nodesSnap.docs.forEach((d) => existingNodeIds.add(d.id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, `${workspacePath}/nodes`);
+    }
+
+    try {
+      const linksSnap = await getDocs(
+        query(
+          collection(db, 'workspaces', uid, 'crossLinks'),
+          where('ownerId', '==', uid),
+          limit(MAX_LINKS_QUERY)
+        )
+      );
+      linksSnap.docs.forEach((d) => existingLinkIds.add(d.id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, `${workspacePath}/crossLinks`);
+    }
+  }
+
+  // 3. Batch-write nodes
+  const validNodeIds = new Set<string>();
+  const nodesBatch = writeBatch(db);
+  let nodeWrites = 0;
+  for (const node of state.nodes) {
+    if (!SAFE_ID_RE.test(node.id)) continue;
+    validNodeIds.add(node.id);
+    const exists = existingNodeIds.has(node.id);
+    const payload = buildNodePayload(uid, node, !exists);
+    if (!payload) continue;
+    if (exists) {
+      delete payload.id;
+      delete payload.ownerId;
+      nodesBatch.update(doc(db, 'workspaces', uid, 'nodes', node.id), payload);
+    } else {
+      nodesBatch.set(doc(db, 'workspaces', uid, 'nodes', node.id), payload);
+    }
+    nodeWrites++;
+  }
+
+  if (nodeWrites > 0) {
+    try {
+      await nodesBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `${workspacePath}/nodes`);
+    }
+  }
+
+  // 4. Batch-write cross-links
+  const linksBatch = writeBatch(db);
+  let linkWrites = 0;
+  for (const link of state.crossLinks) {
+    if (!SAFE_ID_RE.test(link.id)) continue;
+    if (!validNodeIds.has(link.fromId) || !validNodeIds.has(link.toId)) continue;
+    const exists = existingLinkIds.has(link.id);
+    const payload = buildCrossLinkPayload(uid, link, !exists);
+    if (!payload) continue;
+    if (exists) {
+      delete payload.id;
+      delete payload.ownerId;
+      linksBatch.update(doc(db, 'workspaces', uid, 'crossLinks', link.id), payload);
+    } else {
+      linksBatch.set(doc(db, 'workspaces', uid, 'crossLinks', link.id), payload);
+    }
+    linkWrites++;
+  }
+
+  if (linkWrites > 0) {
+    try {
+      await linksBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `${workspacePath}/crossLinks`);
+    }
   }
 
   return createSnapshotFromState(state);

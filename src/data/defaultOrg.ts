@@ -119,17 +119,17 @@ export const DEPARTMENT_META: Record<DepartmentKey, DepartmentMeta> = {
   },
   marketing: {
     key: 'marketing',
-    label: 'Sales & Marketing',
-    shortLabel: 'Sales & Marketing',
-    accent: '#1D4ED8',
-    softBg: '#EFF4FE',
-    border: '#BFCEF9',
-    text: '#1E40AF',
+    label: 'Marketing',
+    shortLabel: 'Marketing',
+    accent: '#7C3AED',
+    softBg: '#F4F0FE',
+    border: '#D5C5FA',
+    text: '#5B21B6',
   },
   sales: {
     key: 'sales',
-    label: 'Sales & Marketing',
-    shortLabel: 'Sales & Marketing',
+    label: 'Sales',
+    shortLabel: 'Sales',
     accent: '#1D4ED8',
     softBg: '#EFF4FE',
     border: '#BFCEF9',
@@ -169,6 +169,8 @@ export const DEPARTMENT_ORDER: DepartmentKey[] = [
   'assistant_md',
   'finance_admin',
   'sales_marketing',
+  'sales',
+  'marketing',
   'ops_technical',
   'bizdev',
   'supply_chain',
@@ -188,9 +190,11 @@ export function normalizeDepartment(key?: string): DepartmentKey {
     case 'finance_admin':
       return 'finance_admin';
     case 'sales_marketing':
-    case 'sales':
-    case 'marketing':
       return 'sales_marketing';
+    case 'sales':
+      return 'sales';
+    case 'marketing':
+      return 'marketing';
     case 'ops_technical':
     case 'operations':
       return 'ops_technical';
@@ -300,13 +304,13 @@ export const DEFAULT_ORG_STATE: OrgChartState = {
       order: 0,
     },
 
-    // 1. Marketing Officer
+    // 1. Sales & Marketing Department
     {
       id: 'div-marketing',
       parentId: 'md',
-      title: 'Marketing Officer',
+      title: 'Sales & Marketing Department',
       name: '',
-      department: 'marketing',
+      department: 'sales_marketing',
       brand: 'shared',
       tier: 'division',
       duties: [],
@@ -317,12 +321,12 @@ export const DEFAULT_ORG_STATE: OrgChartState = {
       id: 'mkt-head',
       parentId: 'div-marketing',
       title: 'Head of Marketing',
-      name: 'Ms. Sam Soriya',
+      name: '',
       department: 'marketing',
       brand: 'shared',
-      tier: 'role',
+      tier: 'division',
       duties: [],
-      photoShape: 'circle',
+      childLayout: 'row',
       order: 0,
     },
     {
@@ -388,22 +392,10 @@ export const DEFAULT_ORG_STATE: OrgChartState = {
       order: 2,
     },
 
-    // 2. Sale Officer
-    {
-      id: 'div-sales',
-      parentId: 'md',
-      title: 'Sale Officer',
-      name: '',
-      department: 'sales',
-      brand: 'shared',
-      tier: 'division',
-      duties: [],
-      childLayout: 'row',
-      order: 2,
-    },
+    // 2. Sales branch under Sales & Marketing Department
     {
       id: 'sale-head',
-      parentId: 'div-sales',
+      parentId: 'div-marketing',
       title: 'Head of Sale',
       name: 'Ms. Sam Soriya',
       department: 'sales',
@@ -411,7 +403,7 @@ export const DEFAULT_ORG_STATE: OrgChartState = {
       tier: 'role',
       duties: [],
       photoShape: 'circle',
-      order: 0,
+      order: 1,
     },
     {
       id: 'sale-mgr',
@@ -768,17 +760,17 @@ export const DEFAULT_ORG_STATE: OrgChartState = {
   ],
   crossLinks: [
     {
-      id: 'link-mkt-ops',
-      fromId: 'mkt-head',
-      toId: 'ops-lead',
-      label: 'Marketing & Operation Coordination',
+      id: 'link-bizdev-sale',
+      fromId: 'bizdev-mgr',
+      toId: 'sale-mgr',
+      label: 'Business Dev. & Sales Coordination',
       color: '#D97706',
     },
     {
-      id: 'link-sale-bizdev',
-      fromId: 'sale-mgr',
-      toId: 'bizdev-mgr',
-      label: 'Sales & Business Dev. Alignment',
+      id: 'link-bizdev-ops',
+      fromId: 'bizdev-mgr',
+      toId: 'ops-lead',
+      label: 'Business Dev. & Operation Coordination',
       color: '#D97706',
     },
   ],
@@ -802,3 +794,142 @@ export function getInitials(name: string, title?: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
+
+export function combineSalesAndMarketingNodes(
+  nodes: OrgNode[],
+  crossLinks?: OrgChartState['crossLinks']
+): { nodes: OrgNode[]; crossLinks?: OrgChartState['crossLinks'] } {
+  const divisions = nodes.filter((n) => n.tier === 'division');
+  const mktDiv =
+    divisions.find((n) => n.id === 'div-marketing') ||
+    divisions.find(
+      (n) => /marketing/i.test(n.title) && !/\bsales?\b/i.test(n.title)
+    );
+  const salesDiv =
+    divisions.find((n) => n.id === 'div-sales' && n.id !== mktDiv?.id) ||
+    divisions.find(
+      (n) =>
+        n.id !== mktDiv?.id &&
+        /\bsales?\b/i.test(n.title) &&
+        !/marketing/i.test(n.title)
+    );
+
+  let nextNodes = nodes;
+  let nextLinks = crossLinks;
+
+  if (mktDiv && salesDiv && mktDiv.parentId === salesDiv.parentId) {
+    const mktChildren = nodes.filter((n) => n.parentId === mktDiv.id);
+    const maxMktOrder = mktChildren.reduce((m, c) => Math.max(m, c.order), -1);
+    const salesChildren = nodes
+      .filter((n) => n.parentId === salesDiv.id)
+      .sort((a, b) => a.order - b.order);
+    const salesOrderMap = new Map(
+      salesChildren.map((child, idx) => [child.id, maxMktOrder + 1 + idx])
+    );
+
+    nextNodes = nodes
+      .filter((n) => n.id !== salesDiv.id)
+      .map((n) => {
+        if (n.id === mktDiv.id) {
+          return {
+            ...n,
+            title: 'Sales & Marketing Department',
+            department: 'sales_marketing' as DepartmentKey,
+            childLayout: 'row' as const,
+          };
+        }
+        if (n.parentId === salesDiv.id) {
+          return {
+            ...n,
+            parentId: mktDiv.id,
+            order: salesOrderMap.get(n.id) ?? n.order,
+          };
+        }
+        return n;
+      });
+
+    nextLinks = crossLinks?.map((lk) => ({
+      ...lk,
+      fromId: lk.fromId === salesDiv.id ? mktDiv.id : lk.fromId,
+      toId: lk.toId === salesDiv.id ? mktDiv.id : lk.toId,
+    }));
+  }
+
+  // Keep Head of Marketing as a pill-only sub-header (no duplicate white profile card)
+  const hasMktHeadCard = nextNodes.some((n) => n.id === 'mkt-head' && n.tier !== 'division');
+  if (hasMktHeadCard) {
+    nextNodes = nextNodes.map((n) =>
+      n.id === 'mkt-head' ? { ...n, tier: 'division' as NodeTier } : n
+    );
+  }
+
+  // Connect Mr. Voeunny Chivorn (Business Dev.) to Ms. Kim Bunsreyneang (Sale Manager, left) and Ms. Kim Bunsreyneang (Operation, right)
+  if (nextLinks) {
+    const bizdevNode =
+      nextNodes.find((n) => n.id === 'bizdev-mgr') ||
+      nextNodes.find((n) => n.tier !== 'division' && /voeunny|chivorn/i.test(n.name));
+    const saleHeadNode =
+      nextNodes.find((n) => n.id === 'sale-head') ||
+      nextNodes.find(
+        (n) => n.tier !== 'division' && /soriya/i.test(n.name) && /sales?/i.test(n.title)
+      );
+    const saleMgrNode =
+      nextNodes.find((n) => n.id === 'sale-mgr') ||
+      nextNodes.find(
+        (n) =>
+          n.tier !== 'division' &&
+          /bunsreyneang/i.test(n.name) &&
+          /sales?/i.test(n.title)
+      );
+    const opsNode =
+      nextNodes.find((n) => n.id === 'ops-lead') ||
+      nextNodes.find(
+        (n) =>
+          n.tier !== 'division' &&
+          /bunsreyneang/i.test(n.name) &&
+          /operation/i.test(n.title)
+      );
+
+    const cleanedLinks = nextLinks.filter((lk) => {
+      if (lk.id === 'link-mkt-ops' || lk.id === 'link-sale-bizdev') return false;
+      if (
+        bizdevNode &&
+        saleHeadNode &&
+        ((lk.fromId === bizdevNode.id && lk.toId === saleHeadNode.id) ||
+          (lk.fromId === saleHeadNode.id && lk.toId === bizdevNode.id))
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const connects = (a: string, b: string) =>
+      cleanedLinks.some(
+        (lk) => (lk.fromId === a && lk.toId === b) || (lk.fromId === b && lk.toId === a)
+      );
+
+    const updatedLinks = [...cleanedLinks];
+    if (bizdevNode && saleMgrNode && !connects(bizdevNode.id, saleMgrNode.id)) {
+      updatedLinks.push({
+        id: 'link-bizdev-sale',
+        fromId: bizdevNode.id,
+        toId: saleMgrNode.id,
+        label: 'Business Dev. & Sales Coordination',
+        color: '#D97706',
+      });
+    }
+    if (bizdevNode && opsNode && !connects(bizdevNode.id, opsNode.id)) {
+      updatedLinks.push({
+        id: 'link-bizdev-ops',
+        fromId: bizdevNode.id,
+        toId: opsNode.id,
+        label: 'Business Dev. & Operation Coordination',
+        color: '#D97706',
+      });
+    }
+    nextLinks = updatedLinks;
+  }
+
+  return { nodes: nextNodes, crossLinks: nextLinks };
+}
+
