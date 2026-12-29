@@ -16,8 +16,8 @@ import {
 import {
   CARD_LEVEL_META,
   DEFAULT_ORG_STATE,
-  combineSalesAndMarketingNodes,
   normalizeDepartment,
+  separateMarketingAndSalesNodes,
 } from '../data/defaultOrg';
 import type {
   BrandKey,
@@ -404,7 +404,7 @@ export async function loadWorkspace(
     nodes: rawNodes,
     crossLinks,
   };
-  const merged = combineSalesAndMarketingNodes(rawNodes, crossLinks);
+  const merged = separateMarketingAndSalesNodes(rawNodes, crossLinks);
   const loadedState: OrgChartState = {
     settings,
     nodes: merged.nodes,

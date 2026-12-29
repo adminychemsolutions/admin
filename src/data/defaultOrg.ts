@@ -304,13 +304,13 @@ export const DEFAULT_ORG_STATE: OrgChartState = {
       order: 0,
     },
 
-    // 1. Sales & Marketing Department
+    // 1. Marketing Department
     {
       id: 'div-marketing',
       parentId: 'md',
-      title: 'Sales & Marketing Department',
+      title: 'Marketing Department',
       name: '',
-      department: 'sales_marketing',
+      department: 'marketing',
       brand: 'shared',
       tier: 'division',
       duties: [],
@@ -321,12 +321,12 @@ export const DEFAULT_ORG_STATE: OrgChartState = {
       id: 'mkt-head',
       parentId: 'div-marketing',
       title: 'Head of Marketing',
-      name: '',
+      name: 'Ms. Sam Soriya',
       department: 'marketing',
       brand: 'shared',
-      tier: 'division',
+      tier: 'role',
       duties: [],
-      childLayout: 'row',
+      photoShape: 'circle',
       order: 0,
     },
     {
@@ -392,18 +392,30 @@ export const DEFAULT_ORG_STATE: OrgChartState = {
       order: 2,
     },
 
-    // 2. Sales branch under Sales & Marketing Department
+    // 2. Sales Department
+    {
+      id: 'div-sales',
+      parentId: 'md',
+      title: 'Sales Department',
+      name: '',
+      department: 'sales',
+      brand: 'shared',
+      tier: 'division',
+      duties: [],
+      childLayout: 'row',
+      order: 2,
+    },
     {
       id: 'sale-head',
-      parentId: 'div-marketing',
-      title: 'Head of Sale',
+      parentId: 'div-sales',
+      title: 'Head of Sales',
       name: 'Ms. Sam Soriya',
       department: 'sales',
       brand: 'shared',
       tier: 'role',
       duties: [],
       photoShape: 'circle',
-      order: 1,
+      order: 0,
     },
     {
       id: 'sale-mgr',
@@ -795,17 +807,30 @@ export function getInitials(name: string, title?: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export function combineSalesAndMarketingNodes(
+function collectSubtreeIds(rootId: string, list: OrgNode[]): Set<string> {
+  const ids = new Set<string>([rootId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const node of list) {
+      if (node.parentId && ids.has(node.parentId) && !ids.has(node.id)) {
+        ids.add(node.id);
+        changed = true;
+      }
+    }
+  }
+  return ids;
+}
+
+export function separateMarketingAndSalesNodes(
   nodes: OrgNode[],
   crossLinks?: OrgChartState['crossLinks']
 ): { nodes: OrgNode[]; crossLinks?: OrgChartState['crossLinks'] } {
   const divisions = nodes.filter((n) => n.tier === 'division');
   const mktDiv =
     divisions.find((n) => n.id === 'div-marketing') ||
-    divisions.find(
-      (n) => /marketing/i.test(n.title) && !/\bsales?\b/i.test(n.title)
-    );
-  const salesDiv =
+    divisions.find((n) => /marketing/i.test(n.title));
+  const existingSalesDiv =
     divisions.find((n) => n.id === 'div-sales' && n.id !== mktDiv?.id) ||
     divisions.find(
       (n) =>
@@ -814,56 +839,121 @@ export function combineSalesAndMarketingNodes(
         !/marketing/i.test(n.title)
     );
 
-  let nextNodes = nodes;
+  let nextNodes = nodes.map((n) => ({ ...n }));
   let nextLinks = crossLinks;
+  let salesDivId = existingSalesDiv?.id ?? null;
 
-  if (mktDiv && salesDiv && mktDiv.parentId === salesDiv.parentId) {
-    const mktChildren = nodes.filter((n) => n.parentId === mktDiv.id);
-    const maxMktOrder = mktChildren.reduce((m, c) => Math.max(m, c.order), -1);
-    const salesChildren = nodes
-      .filter((n) => n.parentId === salesDiv.id)
-      .sort((a, b) => a.order - b.order);
-    const salesOrderMap = new Map(
-      salesChildren.map((child, idx) => [child.id, maxMktOrder + 1 + idx])
-    );
+  if (mktDiv) {
+    const mktDivIdx = nextNodes.findIndex((n) => n.id === mktDiv.id);
+    if (mktDivIdx !== -1) {
+      nextNodes[mktDivIdx] = {
+        ...nextNodes[mktDivIdx],
+        title: 'Marketing Department',
+        department: 'marketing' as DepartmentKey,
+        childLayout: 'row' as const,
+      };
+    }
 
-    nextNodes = nodes
-      .filter((n) => n.id !== salesDiv.id)
-      .map((n) => {
-        if (n.id === mktDiv.id) {
-          return {
-            ...n,
-            title: 'Sales & Marketing Department',
-            department: 'sales_marketing' as DepartmentKey,
-            childLayout: 'row' as const,
-          };
+    if (existingSalesDiv) {
+      const salesDivIdx = nextNodes.findIndex((n) => n.id === existingSalesDiv.id);
+      if (salesDivIdx !== -1) {
+        nextNodes[salesDivIdx] = {
+          ...nextNodes[salesDivIdx],
+          title: 'Sales Department',
+          department: 'sales' as DepartmentKey,
+          childLayout: 'row' as const,
+        };
+      }
+    } else {
+      const salesBranchRoots = nextNodes
+        .filter(
+          (n) =>
+            n.parentId === mktDiv.id &&
+            (n.id === 'sale-head' ||
+              (/\bsales?\b/i.test(n.title) && !/marketing/i.test(n.title)))
+        )
+        .sort((a, b) => a.order - b.order);
+
+      if (salesBranchRoots.length > 0) {
+        salesDivId = 'div-sales';
+        const salesOrder = mktDiv.order + 1;
+
+        // Avoid colliding with sibling divisions right after Marketing
+        const hasCollision = nextNodes.some(
+          (n) =>
+            n.id !== mktDiv.id &&
+            n.parentId === mktDiv.parentId &&
+            n.order === salesOrder
+        );
+        if (hasCollision) {
+          nextNodes = nextNodes.map((n) =>
+            n.id !== mktDiv.id &&
+            n.parentId === mktDiv.parentId &&
+            n.order >= salesOrder
+              ? { ...n, order: n.order + 1 }
+              : n
+          );
         }
-        if (n.parentId === salesDiv.id) {
-          return {
-            ...n,
-            parentId: mktDiv.id,
-            order: salesOrderMap.get(n.id) ?? n.order,
-          };
-        }
-        return n;
-      });
 
-    nextLinks = crossLinks?.map((lk) => ({
-      ...lk,
-      fromId: lk.fromId === salesDiv.id ? mktDiv.id : lk.fromId,
-      toId: lk.toId === salesDiv.id ? mktDiv.id : lk.toId,
-    }));
+        const salesRootOrderMap = new Map(
+          salesBranchRoots.map((child, idx) => [child.id, idx])
+        );
+        nextNodes = nextNodes.map((n) =>
+          salesRootOrderMap.has(n.id)
+            ? { ...n, parentId: 'div-sales', order: salesRootOrderMap.get(n.id)! }
+            : n
+        );
+
+        const newSalesDiv: OrgNode = {
+          id: 'div-sales',
+          parentId: mktDiv.parentId,
+          title: 'Sales Department',
+          name: '',
+          department: 'sales',
+          brand: 'shared',
+          tier: 'division',
+          duties: [],
+          childLayout: 'row',
+          order: salesOrder,
+        };
+
+        const insertAt = nextNodes.findIndex((n) => n.id === mktDiv.id);
+        if (insertAt !== -1) {
+          nextNodes.splice(insertAt + 1, 0, newSalesDiv);
+        } else {
+          nextNodes.push(newSalesDiv);
+        }
+      }
+    }
   }
 
-  // Keep Head of Marketing as a pill-only sub-header (no duplicate white profile card)
-  const hasMktHeadCard = nextNodes.some((n) => n.id === 'mkt-head' && n.tier !== 'division');
-  if (hasMktHeadCard) {
-    nextNodes = nextNodes.map((n) =>
-      n.id === 'mkt-head' ? { ...n, tier: 'division' as NodeTier } : n
-    );
-  }
+  // Restore Head of Marketing white profile card while preserving saved person & photo
+  nextNodes = nextNodes.map((n) => {
+    if (n.id === 'mkt-head') {
+      return {
+        ...n,
+        tier: 'role' as NodeTier,
+        name: n.name?.trim() ? n.name : 'Ms. Sam Soriya',
+        photoShape: n.photoShape || 'circle',
+      };
+    }
+    return n;
+  });
 
-  // Connect Mr. Voeunny Chivorn (Business Dev.) to Ms. Kim Bunsreyneang (Sale Manager, left) and Ms. Kim Bunsreyneang (Operation, right)
+  // Tag Marketing subtree roles as 'marketing' and Sales subtree roles as 'sales'
+  const mktIds = mktDiv ? collectSubtreeIds(mktDiv.id, nextNodes) : new Set<string>();
+  const salesIds = salesDivId ? collectSubtreeIds(salesDivId, nextNodes) : new Set<string>();
+  nextNodes = nextNodes.map((n) => {
+    if (mktIds.has(n.id) && n.department !== 'marketing') {
+      return { ...n, department: 'marketing' as DepartmentKey };
+    }
+    if (salesIds.has(n.id) && n.department !== 'sales') {
+      return { ...n, department: 'sales' as DepartmentKey };
+    }
+    return n;
+  });
+
+  // Keep Mr. Voeunny Chivorn (Business Dev.) linked to Ms. Kim Bunsreyneang (Sales Manager, left) and Operation (right)
   if (nextLinks) {
     const bizdevNode =
       nextNodes.find((n) => n.id === 'bizdev-mgr') ||

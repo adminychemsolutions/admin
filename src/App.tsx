@@ -28,9 +28,9 @@ import { ReferenceView } from './components/ReferenceView';
 import { SettingsModal } from './components/SettingsModal';
 import {
   DEFAULT_ORG_STATE,
-  combineSalesAndMarketingNodes,
   createNodeId,
   normalizeDepartment,
+  separateMarketingAndSalesNodes,
 } from './data/defaultOrg';
 import { auth } from './lib/firebase';
 import {
@@ -85,7 +85,7 @@ function loadInitialState(): OrgChartState {
     const rawCrossLinks = Array.isArray(parsed.crossLinks)
       ? parsed.crossLinks
       : DEFAULT_ORG_STATE.crossLinks;
-    const merged = combineSalesAndMarketingNodes(normalizedNodes, rawCrossLinks);
+    const merged = separateMarketingAndSalesNodes(normalizedNodes, rawCrossLinks);
     return {
       settings: {
         ...DEFAULT_ORG_STATE.settings,
